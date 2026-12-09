@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../route/route_state.dart';
@@ -75,10 +77,24 @@ extension ModularNavigationX on BuildContext {
     return Navigator.of(this).canPop();
   }
 
+  /// Whether this context sits in an imperative route (a dialog, bottom sheet
+  /// or popup) instead of a page of a Modular stack. Only its own [Navigator]
+  /// can pop it: the outlet and the delegate know just their pages.
+  bool _inPagelessRoute() {
+    final route = ModalRoute.of(this);
+    return route != null && route.settings is! Page;
+  }
+
   /// Pops the current route with an optional [result] delivered to the
-  /// `pushNamed` future. Targets the nearest poppable [RouterOutlet], else the
-  /// root delegate, else the nearest [Navigator].
+  /// `pushNamed` future. Called from a dialog, bottom sheet or popup, it closes
+  /// that route (delivering [result] to its `showDialog` future). Otherwise it
+  /// targets the nearest poppable [RouterOutlet], else the root delegate, else
+  /// the nearest [Navigator].
   void pop<T extends Object?>([T? result]) {
+    if (_inPagelessRoute()) {
+      Navigator.of(this).pop<T>(result);
+      return;
+    }
     final outlet = RouterOutlet.of(this);
     if (outlet != null && outlet.canPop) {
       outlet.pop<T>(result);
@@ -94,6 +110,12 @@ extension ModularNavigationX on BuildContext {
 
   /// Pops the current route only if possible; returns whether it did.
   bool maybePop<T extends Object?>([T? result]) {
+    if (_inPagelessRoute()) {
+      // Never the first route, so it never bubbles: it pops, unless a
+      // `PopScope` keeps it open.
+      unawaited(Navigator.of(this).maybePop<T>(result));
+      return true;
+    }
     final outlet = RouterOutlet.of(this);
     if (outlet != null && outlet.canPop) return outlet.maybePop<T>(result);
     final delegate = Router.of(this).routerDelegate;
