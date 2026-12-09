@@ -49,12 +49,6 @@ class ModularRouterDelegate extends RouterDelegate<RouteState>
   final List<_StackEntry> _stack = [];
   int _seq = 0;
 
-  /// The active nested [RouterOutlet]'s current sub-route (its tab base),
-  /// reported on a tab switch. When set, the URL shows THIS instead of just the
-  /// root base — so an outlet is reflected in the URL. Reset when the root base
-  /// is replaced. See [reportNestedLocation].
-  Uri? _nestedLocation;
-
   /// Whether there is a route above the root to pop.
   bool get canPop => _stack.length > 1;
 
@@ -67,7 +61,18 @@ class ModularRouterDelegate extends RouterDelegate<RouteState>
   RouteState? get currentConfiguration {
     if (_stack.isEmpty) return null;
     final base = _stack.first.state;
-    return _nestedLocation == null ? base : base.copyWith(uri: _nestedLocation);
+    final nested = _nestedLocation();
+    return nested == null ? base : base.copyWith(uri: nested);
+  }
+
+  /// The sub-route last reported by an outlet of the topmost page that has
+  /// one. It lives on that page's entry, so it leaves the URL with the page
+  /// (pop, replace, navigate) instead of outliving it.
+  Uri? _nestedLocation() {
+    for (final entry in _stack.reversed) {
+      if (entry.nestedLocation != null) return entry.nestedLocation;
+    }
+    return null;
   }
 
   /// The effective current route as a FULL [RouteState] — what reactive
@@ -95,10 +100,12 @@ class ModularRouterDelegate extends RouterDelegate<RouteState>
   /// Called by a [RouterOutlet] when its base sub-route changes (a tab switch),
   /// so the URL reflects the outlet — not just the root stack's base. A push
   /// INSIDE the outlet leaves the tab base unchanged, so it reports the same
-  /// value and stays out of the URL, consistent with root pushes.
-  void reportNestedLocation(Uri uri) {
-    if (_nestedLocation == uri) return;
-    _nestedLocation = uri;
+  /// value and stays out of the URL, consistent with root pushes. [page] is
+  /// the key of the root stack page the outlet sits in.
+  void reportNestedLocation(Uri uri, Key? page) {
+    final index = _stack.indexWhere((e) => e.key == page);
+    if (index == -1 || _stack[index].nestedLocation == uri) return;
+    _stack[index].nestedLocation = uri;
     notifyListeners();
   }
 
@@ -108,7 +115,6 @@ class ModularRouterDelegate extends RouterDelegate<RouteState>
     // so the platform echoing back an outlet-driven URL doesn't rebuild and
     // remount the shell. Empty stack → null → falls through to build the first.
     if (currentConfiguration?.uri == configuration.uri) return;
-    _nestedLocation = null; // base is being replaced → drop stale outlet loc
     for (final entry in _stack) {
       _detach(entry, null);
     }
@@ -148,7 +154,6 @@ class ModularRouterDelegate extends RouterDelegate<RouteState>
   /// Replaces the WHOLE stack with [path], resetting history — the URL-changing
   /// "navigate" verb (`pushNamed` stacks instead).
   void navigate(String path, {Object? arguments}) {
-    _nestedLocation = null; // base is being replaced → drop stale outlet loc
     for (final entry in _stack) {
       _detach(entry, null);
     }
@@ -305,6 +310,7 @@ class ModularRouterDelegate extends RouterDelegate<RouteState>
       arguments: entry.state.arguments,
       routes: routes,
       defaultTransition: defaultTransition,
+      pageKey: entry.key,
     );
     final transition = chain.first.route.transition ?? defaultTransition;
     return transition.buildPage(entry.key, child);
@@ -318,6 +324,10 @@ class _StackEntry {
   final String id;
   final Completer<Object?> completer;
   final List<String> ownerTags;
+
+  /// The current sub-route of a [RouterOutlet] inside this page (its tab
+  /// base), shown in the URL. See [ModularRouterDelegate.reportNestedLocation].
+  Uri? nestedLocation;
 }
 
 class _RouteNotFound extends StatelessWidget {

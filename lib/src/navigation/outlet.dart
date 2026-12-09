@@ -22,6 +22,7 @@ Widget buildRouteLevel({
   required RouteCollection routes,
   Object? arguments,
   PageTransition defaultTransition = TransitionType.material,
+  Key? pageKey,
 }) {
   final level = chain[index];
   final merged = {...params, ...level.params};
@@ -42,6 +43,7 @@ Widget buildRouteLevel({
     arguments: arguments,
     routes: routes,
     defaultTransition: defaultTransition,
+    pageKey: pageKey,
     child: page,
   );
 }
@@ -57,6 +59,7 @@ class _OutletScope extends InheritedWidget {
     required this.defaultTransition,
     required super.child,
     this.arguments,
+    this.pageKey,
   });
 
   final List<RouteLevel> chain;
@@ -70,6 +73,10 @@ class _OutletScope extends InheritedWidget {
   /// The app-wide fallback transition, carried down so a nested outlet's pages
   /// inherit it for routes that declare none. See [buildRouteLevel].
   final PageTransition defaultTransition;
+
+  /// The key of the root stack page this level renders in, carried down to
+  /// nested outlets so they report their location for that page.
+  final Key? pageKey;
 
   static _OutletScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_OutletScope>();
@@ -291,7 +298,7 @@ class RouterOutletState extends State<RouterOutlet> {
     if (_stack.isEmpty) return;
     final delegate = Router.maybeOf(context)?.routerDelegate;
     if (delegate is ModularRouterDelegate) {
-      delegate.reportNestedLocation(_stack.first.uri);
+      delegate.reportNestedLocation(_stack.first.uri, _scope.pageKey);
     }
   }
 
@@ -336,6 +343,7 @@ class RouterOutletState extends State<RouterOutlet> {
       arguments: entry.arguments,
       routes: _scope.routes,
       defaultTransition: _scope.defaultTransition,
+      pageKey: _scope.pageKey,
     );
     final transition =
         chain[_scope.index].route.transition ?? _scope.defaultTransition;
